@@ -2,7 +2,7 @@
 import { getEditorHtml, getEditorText, setEditorHtml, clearEditor, isEditorEmpty } from './editor.js';
 import { getUploadedImage, setUploadedImage, clearUploadedImage, hasImage } from './uploader.js';
 import { openPaymentModal } from './payment.js';
-import { addAndPublishNote, updateNote } from './notes.js';
+import { addAndPublishNote, updateNote, describeApiError } from './notes.js';
 import { saveDraft, loadDraft, clearDraft } from './storage.js';
 import { showToast } from './toast.js';
 import { checkCareText, resetCareState } from './care.js';
@@ -182,25 +182,35 @@ export function initComposer() {
   });
 
   if (submitButton) {
-    submitButton.addEventListener('click', (e) => {
+    submitButton.addEventListener('click', async (e) => {
       e.preventDefault();
       if (!isDraftValid()) return;
 
       if (editingNoteId) {
         const idToUpdate = editingNoteId;
-        updateNote(idToUpdate, {
-          html: getEditorHtml(),
-          image: getUploadedImage(),
-          color: selectedColor
-        });
+        const originalLabel = submitButton.textContent;
+        submitButton.disabled = true;
+        submitButton.textContent = 'Menyimpan...';
 
-        clearEditor();
-        clearUploadedImage();
-        resetCareState();
-        selectColor('butter');
-        closeComposer();
-        showToast('Perubahan ceritamu berhasil disimpan.');
-        setTimeout(() => inspectNoteById(idToUpdate), 120);
+        try {
+          await updateNote(idToUpdate, {
+            html: getEditorHtml(),
+            image: getUploadedImage(),
+            color: selectedColor
+          });
+
+          clearEditor();
+          clearUploadedImage();
+          resetCareState();
+          selectColor('butter');
+          closeComposer();
+          showToast('Perubahan ceritamu berhasil disimpan.');
+          setTimeout(() => inspectNoteById(idToUpdate), 120);
+        } catch (error) {
+          showToast(describeApiError(error, 'Gagal menyimpan perubahan.'), true);
+          submitButton.disabled = false;
+          submitButton.textContent = originalLabel;
+        }
         return;
       }
 
@@ -215,15 +225,24 @@ export function initComposer() {
 
       openPaymentModal({
         draft,
-        onSuccess: (paidDraft) => {
-          addAndPublishNote(paidDraft);
-          clearDraft();
-          clearEditor();
-          clearUploadedImage();
-          resetCareState();
-          selectColor('butter');
-          closeComposer();
-          showToast('Ceritamu berhasil ditempel di papan.');
+        onSuccess: async (paidDraft) => {
+          showToast('Menempelkan ceritamu di papan...');
+
+          try {
+            await addAndPublishNote(paidDraft);
+            clearDraft();
+            clearEditor();
+            clearUploadedImage();
+            resetCareState();
+            selectColor('butter');
+            closeComposer();
+            showToast('Ceritamu berhasil ditempel di papan.');
+          } catch (error) {
+            showToast(
+              describeApiError(error, 'Ceritamu belum berhasil ditempel. Coba lagi ya.'),
+              true
+            );
+          }
         }
       });
     });

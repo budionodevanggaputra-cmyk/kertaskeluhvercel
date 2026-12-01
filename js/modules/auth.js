@@ -1,6 +1,7 @@
 // FILE: js/modules/auth.js
 import { loadAuth, saveAuth, clearAuth, loadUsers, saveUsers } from './storage.js';
 import { AUTH } from './config.js';
+import { isRemoteEnabled, loginUser, describeApiError } from './api.js';
 import { trapFocus } from './utils.js';
 import { showToast } from './toast.js';
 import { getUserNotes, deleteNote } from './notes.js';
@@ -21,8 +22,28 @@ export function isLoggedIn() {
   return Boolean(currentUser && currentUser.id);
 }
 
-export function login(name, pin = '') {
+function generateSessionToken() {
+  const bytes = new Uint8Array(24);
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function announceLogin() {
+  updateAuthUI();
+  window.dispatchEvent(
+    new CustomEvent('kertaskeluh:authchange', { detail: { user: currentUser } })
+  );
+}
+
+export async function login(name, pin = '') {
   const cleanName = (name || '').trim();
+  const cleanPin = (pin || '').trim();
   const minLen = (AUTH && AUTH.minNameChars) || 2;
   const maxLen = (AUTH && AUTH.maxNameChars) || 24;
 
@@ -33,11 +54,31 @@ export function login(name, pin = '') {
     };
   }
 
+  // Mode database: akun dibuat/diverifikasi di server. Token rahasia disimpan
+  // di perangkat ini dan dipakai untuk membuktikan kepemilikan cerita.
+  if (isRemoteEnabled()) {
+    const token = generateSessionToken();
+
+    try {
+      const data = await loginUser(cleanName, cleanPin, token);
+      currentUser = { id: data.id, name: data.name, token };
+      saveAuth(currentUser);
+      announceLogin();
+      return { success: true, user: { id: data.id, name: data.name } };
+    } catch (error) {
+      return {
+        success: false,
+        error: describeApiError(error, 'Gagal masuk. Coba lagi.')
+      };
+    }
+  }
+
+  // Mode lokal (tanpa database): perilaku lama, akun hanya di perangkat ini.
   const users = loadUsers();
   let user = users.find((u) => u.name.toLowerCase() === cleanName.toLowerCase());
 
   if (user) {
-    if (user.pin && pin && user.pin !== pin.trim()) {
+    if (user.pin && cleanPin && user.pin !== cleanPin) {
       return {
         success: false,
         error: 'PIN tidak sesuai untuk nama ini. Masukkan PIN yang benar.'
@@ -47,22 +88,18 @@ export function login(name, pin = '') {
     user = {
       id: 'usr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
       name: cleanName,
-      pin: pin ? pin.trim() : '',
+      pin: cleanPin,
       createdAt: Date.now()
     };
     users.push(user);
     saveUsers(users);
   }
 
-  currentUser = { id: user.id, name: user.name };
+  currentUser = { id: user.id, name: user.name, token: generateSessionToken() };
   saveAuth(currentUser);
-  updateAuthUI();
+  announceLogin();
 
-  window.dispatchEvent(
-    new CustomEvent('kertaskeluh:authchange', { detail: { user: currentUser } })
-  );
-
-  return { success: true, user: currentUser };
+  return { success: true, user: { id: currentUser.id, name: currentUser.name } };
 }
 
 export function logout() {
@@ -107,7 +144,7 @@ export function openAuthModal() {
         <div class="auth-form__field">
           <label class="auth-form__label" for="auth-input-pin">PIN Rahasia (opsional)</label>
           <input type="password" id="auth-input-pin" class="auth-form__input" data-js="auth-input-pin" placeholder="4 angka atau kata sandi" maxlength="20" autocomplete="current-password">
-          <span class="auth-form__hint">Gunakan PIN jika ingin mengunci akunmu dari perangkat ini.</span>
+          <span class="auth-form__hint">Sangat disarankan. Tanpa PIN, nama ini bisa dipakai orang lain untuk masuk.</span>
         </div>
 
         <div class="auth-form__error" data-js="auth-error-msg" hidden></div>
@@ -142,11 +179,24 @@ export function openAuthModal() {
   }
 
   if (form) {
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const submitBtn = modalDialog.querySelector('[data-js="auth-submit-btn"]');
       const name = nameInput.value;
       const pin = pinInput.value;
-      const result = login(name, pin);
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sebentar ya...';
+      }
+      if (errorMsg) errorMsg.hidden = true;
+
+      const result = await login(name, pin);
+
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Masuk / Buat Akun';
+      }
 
       if (result.success) {
         closeAuthModal();
@@ -280,10 +330,14 @@ export function openUserStoriesModal() {
       const id = btn.getAttribute('data-id');
       const noteToDelete = myStories.find((n) => n.id === id);
       if (noteToDelete) {
-        openDeleteConfirmModal(noteToDelete, () => {
-          deleteNote(id);
-          showToast('Ceritamu berhasil dihapus dari papan.');
-          openUserStoriesModal();
+        openDeleteConfirmModal(noteToDelete, async () => {
+          try {
+            await deleteNote(id);
+            showToast('Ceritamu berhasil dihapus dari papan.');
+            openUserStoriesModal();
+          } catch (error) {
+            showToast(describeApiError(error, 'Gagal menghapus cerita. Coba lagi.'), true);
+          }
         });
       }
     });
@@ -390,6 +444,13 @@ export function updateAuthUI() {
 
 export function initAuth() {
   currentUser = loadAuth();
+
+  // Sesi lama (sebelum ada database) tidak punya token, jadi tidak bisa
+  // membuktikan kepemilikan cerita. Minta masuk ulang sekali saja.
+  if (isRemoteEnabled() && currentUser && !currentUser.token) {
+    currentUser = null;
+    clearAuth();
+  }
 
   const loginBtn = document.querySelector('[data-js="auth-login-btn"]');
   const logoutBtn = document.querySelector('[data-js="auth-logout-btn"]');

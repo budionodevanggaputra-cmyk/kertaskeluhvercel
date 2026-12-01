@@ -1,0 +1,8 @@
+# Berkas yang tidak perlu ikut di-deploy ke Vercel.
+supabase/
+per-appelgren-404-photo-tunnel-three-js/
+skill/
+*.zip
+*.md
+server.py
+__pycache__/

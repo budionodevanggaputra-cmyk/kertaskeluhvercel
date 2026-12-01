@@ -1,4 +1,14 @@
 // FILE: js/modules/config.js
+// Koneksi database (Supabase).
+// Publishable key memang aman ditaruh di browser — keamanan data dijaga
+// oleh Row Level Security + fungsi RPC di database, bukan oleh kunci ini.
+// Kalau memakai project Supabase sendiri: ganti dua nilai di bawah, lalu
+// jalankan file supabase/kertaskeluh.sql di SQL Editor project tersebut.
+export const SUPABASE = {
+  url: 'https://wbojllekxkfedxkwfiym.supabase.co',
+  anonKey: 'sb_publishable_KjayI6aihsLvT4W0DWTphw_NS8sS3PG'
+};
+
 export const ZOOM = {
   min: 0.5,
   max: 2.0,

@@ -5,6 +5,7 @@ import { resetInspection } from './tunnel/scene.js';
 import { openDeleteConfirmModal } from './auth.js';
 import { showToast } from './toast.js';
 import { openComposerForEdit } from './composer.js';
+import { describeApiError } from './api.js';
 
 let inspectorEl = null;
 let authorEl = null;
@@ -86,10 +87,14 @@ export function initInspector() {
     deleteBtn.addEventListener('click', () => {
       if (!currentInspectedNote) return;
       const noteToDelete = currentInspectedNote;
-      openDeleteConfirmModal(noteToDelete, () => {
-        deleteNote(noteToDelete.id);
-        resetInspection();
-        showToast('Ceritamu berhasil dihapus dari papan.');
+      openDeleteConfirmModal(noteToDelete, async () => {
+        try {
+          await deleteNote(noteToDelete.id);
+          resetInspection();
+          showToast('Ceritamu berhasil dihapus dari papan.');
+        } catch (error) {
+          showToast(describeApiError(error, 'Gagal menghapus cerita. Coba lagi.'), true);
+        }
       });
     });
   }

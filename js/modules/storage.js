@@ -1,7 +1,5 @@
 // FILE: js/modules/storage.js
-import { showToast } from './toast.js';
-
-const NOTES_KEY = 'kertaskeluh:notes:v1';
+const NOTES_CACHE_KEY = 'kertaskeluh:notes:cache:v2';
 const VIEW_KEY = 'kertaskeluh:view:v1';
 const DRAFT_KEY = 'kertaskeluh:draft:v1';
 const AUTH_KEY = 'kertaskeluh:auth:v1';
@@ -154,38 +152,25 @@ export const DEFAULT_NOTES = [
   }
 ];
 
-export function loadNotes() {
+// Cache cerita dari database, supaya papan tetap terlihat saat offline
+// atau saat halaman baru dibuka sebelum sinkronisasi selesai.
+export function loadCachedNotes() {
   try {
-    const raw = localStorage.getItem(NOTES_KEY);
-    if (!raw) {
-      saveNotes(DEFAULT_NOTES);
-      return DEFAULT_NOTES;
-    }
+    const raw = localStorage.getItem(NOTES_CACHE_KEY);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      saveNotes(DEFAULT_NOTES);
-      return DEFAULT_NOTES;
-    }
-    // Bila hanya ada sedikit catatan bawaan lama (<= 5), perbarui dengan 12 catatan bawaan penuh
-    // sambil tetap mempertahankan catatan baru buatan pengguna
-    if (parsed.length <= 5) {
-      const userNotes = parsed.filter((n) => !n.id.startsWith('starter-'));
-      const combined = [...userNotes, ...DEFAULT_NOTES];
-      saveNotes(combined);
-      return combined;
-    }
-    return parsed;
+    return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
-    return DEFAULT_NOTES;
+    return [];
   }
 }
 
-export function saveNotes(notes) {
+export function saveCachedNotes(notes) {
   try {
-    localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    localStorage.setItem(NOTES_CACHE_KEY, JSON.stringify(notes));
     return true;
   } catch (error) {
-    showToast('Penyimpanan penuh. Coba kurangi ukuran gambar.', true);
+    // Cache penuh bukan masalah besar: data asli ada di database.
     return false;
   }
 }
